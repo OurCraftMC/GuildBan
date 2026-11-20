@@ -1,0 +1,22 @@
+name: GuildBan
+version: '${project.version}'
+main: com.guildban.GuildBanPlugin
+api-version: '26.2'
+authors: [XqNovel]
+description: 去中心化的跨服封禁名单共享插件（Paper 26.2+ / Java 25）
+softdepend: [LiteBans, AdvancedBan]
+commands:
+  gban:
+    description: GuildBan 主命令
+    usage: /gban help
+    aliases: [gb]
+permissions:
+  guildban.admin:
+    default: op
+    description: 允许使用 /gban 管理命令
+  guildban.getnotified:
+    default: op
+    description: 有玩家被别服封禁时收到提醒
+  guildban.ignore:
+    default: false
+    description: 无视他服封禁（白名单式放行）
