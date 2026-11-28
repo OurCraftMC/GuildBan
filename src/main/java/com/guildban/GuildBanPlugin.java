@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class GuildBanPlugin extends JavaPlugin {
 
-    private Settings settings;
+    private volatile Settings settings;
     private BanListCache cache;
     private SubscriptionPoller poller;
     private LocalBanScanTask scanner;
@@ -50,9 +50,9 @@ public final class GuildBanPlugin extends JavaPlugin {
         saveDefaultConfig();
         reloadConfig();
 
-        this.settings = Settings.load(getConfig());
         this.cache = new BanListCache(getDataFolder().toPath().resolve("banlist.json"));
         this.cache.load();
+        applySettings();
 
         this.publisher = new ActivePublisher(this);
         this.poller = new SubscriptionPoller(this);
@@ -92,11 +92,21 @@ public final class GuildBanPlugin extends JavaPlugin {
     public void reloadEverything() {
         stopServices();
         reloadConfig();
-        this.settings = Settings.load(getConfig());
-        // 加密密码可能变了，需要用新密钥重新生成对外载荷
-        this.cache.refreshPayload();
+        applySettings();
         startServices();
         logSummary();
+    }
+
+    private void applySettings() {
+        Settings next = Settings.load(getConfig());
+        if (cache.setSubscriptions(next.subscriptions)) {
+            try {
+                cache.save();
+            } catch (java.io.UncheckedIOException e) {
+                getLogger().warning("保存清理后的 banlist.json 失败：" + e.getMessage());
+            }
+        }
+        settings = next;
     }
 
     private void startServices() {
@@ -262,8 +272,8 @@ public final class GuildBanPlugin extends JavaPlugin {
 
         for (String key : section.getKeys(false)) {
             String listedHost = getConfig().getString("Subscription." + key + ".Host", "");
-            int listedPort = getConfig().getInt("Subscription." + key + ".Port", -1);
-            if (host.equals(listedHost) && (port == -1 || port == listedPort)) {
+            int listedPort = getConfig().getInt("Subscription." + key + ".Port", 25565);
+            if (host.equalsIgnoreCase(listedHost) && (port == -1 || port == listedPort)) {
                 getConfig().set("Subscription." + key, null);
                 saveConfig();
                 reloadEverything();

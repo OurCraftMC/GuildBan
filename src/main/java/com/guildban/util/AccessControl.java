@@ -1,66 +1,101 @@
 package com.guildban.util;
 
+import java.net.InetAddress;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 
 /**
  * 控制"谁能拉取我们的封禁名单"以及"多久能拉一次"。
  *
- * <p>名单本身是公开的（只是加了密），但为了防止被恶意刷接口 / 被 DDoS 放大利用，
- * 默认对同一 IP 限制最小请求间隔。</p>
+ * <p>按实际连接的 IP 检查名单，对允许的来源执行最小请求间隔。</p>
  */
 public final class AccessControl {
 
     /** 记录每个来源 IP 上次成功访问的时间（秒级时间戳）。 */
-    private final Map<String, Long> lastAccess = new ConcurrentHashMap<>();
+    private final Map<InetAddress, Long> lastAccess = new HashMap<>();
 
     private final boolean enabled;
     private final boolean whitelistEnabled;
     private final boolean blacklistEnabled;
     private final long minIntervalSeconds;
-    private final java.util.List<String> whitelist;
-    private final java.util.List<String> blacklist;
+    private final Set<String> whitelist;
+    private final Set<String> blacklist;
 
-    public AccessControl(boolean enabled, boolean whitelistEnabled, java.util.List<String> whitelist,
-                         boolean blacklistEnabled, java.util.List<String> blacklist, double minIntervalMinutes) {
+    public AccessControl(boolean enabled, boolean whitelistEnabled, List<String> whitelist,
+                         boolean blacklistEnabled, List<String> blacklist, double minIntervalMinutes) {
         this.enabled = enabled;
         this.whitelistEnabled = whitelistEnabled;
-        this.whitelist = whitelist == null ? java.util.List.of() : whitelist;
+        this.whitelist = normalize(whitelist);
         this.blacklistEnabled = blacklistEnabled;
-        this.blacklist = blacklist == null ? java.util.List.of() : blacklist;
+        this.blacklist = normalize(blacklist);
         this.minIntervalSeconds = Math.max(0L, Math.round(minIntervalMinutes * 60.0));
     }
 
     /** 默认策略：不开启访问控制。 */
     public static AccessControl permissive() {
-        return new AccessControl(false, false, java.util.List.of(), false, java.util.List.of(), 0);
+        return new AccessControl(false, false, List.of(), false, List.of(), 0);
     }
 
-    public boolean canAccess(String host) {
+    private static Set<String> normalize(List<String> entries) {
+        Set<String> rules = new HashSet<>();
+        if (entries != null) {
+            for (String entry : entries) {
+                String rule = entry.trim();
+                if ("localhost".equalsIgnoreCase(rule)) {
+                    rules.add("localhost");
+                } else if ("*".equals(rule)) {
+                    rules.add(rule);
+                } else {
+                    try {
+                        rules.add(InetAddress.ofLiteral(rule).getHostAddress());
+                    } catch (IllegalArgumentException ignored) {
+                        // IPList 只使用 IP 字面量，不通过 DNS 解析来源。
+                    }
+                }
+            }
+        }
+        return rules;
+    }
+
+    private static boolean matches(Set<String> rules, InetAddress peer) {
+        return rules.contains(peer.getHostAddress()) || (peer.isLoopbackAddress() && rules.contains("localhost"));
+    }
+
+    public boolean canAccess(InetAddress peer) {
         if (!enabled) {
             return true;
         }
-        if (whitelistEnabled && whitelist.contains(host)) {
-            return true;
-        }
-        if (blacklistEnabled && (blacklist.contains(host) || blacklist.contains("*"))) {
+        if (peer == null) {
             return false;
         }
-        return checkFrequency(host);
+        if (whitelistEnabled) {
+            if (!matches(whitelist, peer)) {
+                return false;
+            }
+        } else if (blacklistEnabled && (blacklist.contains("*") || matches(blacklist, peer))) {
+            return false;
+        }
+        return checkFrequency(peer);
     }
 
-    private boolean checkFrequency(String host) {
+    private synchronized boolean checkFrequency(InetAddress peer) {
         if (minIntervalSeconds <= 0L) {
             return true;
         }
         long now = System.currentTimeMillis() / 1000L;
-        Long previous = lastAccess.put(host, now);
-        return previous == null || now - previous >= minIntervalSeconds;
+        Long previous = lastAccess.get(peer);
+        if (previous != null && now - previous < minIntervalSeconds) {
+            return false;
+        }
+        lastAccess.put(peer, now);
+        return true;
     }
 
     /** 热重载时清空频率记录，避免旧数据影响新配置。 */
-    public void reset() {
+    public synchronized void reset() {
         lastAccess.clear();
     }
 }

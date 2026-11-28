@@ -74,7 +74,7 @@ The tradeoff is that the list travels in **plain text** (see [Security notes](#s
 ## Install
 
 1. Server: **Paper 26.2 or newer**, Java **25**
-2. Drop `GuildBan-1.1.jar` into `plugins/`
+2. Drop `GuildBan-1.2.jar` into `plugins/`
 3. Start the server once to generate `plugins/GuildBan/config.yml`
 4. Give yourself OP, or the `guildban.admin` permission
 
@@ -248,6 +248,12 @@ Also: never put sensitive text in ban reasons — they travel with the list.
 - Plain-text transport, as described above.
 
 ## Changelog
+
+### 1.2
+
+- Publishers check the connecting IP against the whitelist. The default allows only IPv4 and IPv6 loopback addresses.
+- Unsubscribing immediately clears bans from that source. Startup and reload also clear cached bans from removed subscriptions.
+- When the first scan confirms the local ban list is empty, the publisher sends `[]` so subscribers can clear old bans from that source.
 
 ### 1.1
 

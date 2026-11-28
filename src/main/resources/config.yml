@@ -54,6 +54,8 @@ Settings:
         IPList:
           - '*'
       Whitelist:
+        # 开启后只允许此列表中的来源，并执行上面的最小请求间隔。
+        # localhost 匹配 IPv4 和 IPv6 回环地址，跨服时请填写友服的来源 IP。
         Enabled: true
         IPList:
           - 'localhost'

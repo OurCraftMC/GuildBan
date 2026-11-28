@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.guildban.ban.BannedPlayer;
+import com.guildban.config.Subscription;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,8 +15,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,6 +57,7 @@ public final class BanListCache {
 
     /** 玩家 UUID -> (来源服务器地址 -> 封禁记录)。 */
     private final Map<UUID, Map<String, RemoteBan>> remoteBans = new ConcurrentHashMap<>();
+    private final Map<String, Subscription> subscriptions = new HashMap<>();
 
     /** 本服封禁的玩家 -> 封禁记录（用于对外广播）。 */
     private final Map<UUID, BannedPlayer> localBans = new ConcurrentHashMap<>();
@@ -71,7 +75,27 @@ public final class BanListCache {
     // 远端名单（别服分享给我们的）
     // ------------------------------------------------------------------
 
-    public void addRemoteBan(UUID uuid, String server, String name, String reason) {
+    /** 更新有效订阅，并清理从旧版缓存或之前配置中遗留的来源。 */
+    public synchronized boolean setSubscriptions(List<Subscription> active) {
+        subscriptions.clear();
+        for (Subscription subscription : active) {
+            subscriptions.put(subscription.address(), subscription);
+        }
+        boolean removed = false;
+        for (var entry : remoteBans.entrySet()) {
+            var sources = entry.getValue();
+            if (sources.keySet().retainAll(subscriptions.keySet())) {
+                removed = true;
+                if (sources.isEmpty()) {
+                    remoteBans.remove(entry.getKey());
+                }
+            }
+        }
+        return removed;
+    }
+
+    private void addRemoteBan(UUID uuid, String server, String name, String reason) {
+        server = server.toLowerCase(Locale.ROOT);
         remoteBans.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
                 .put(server, new RemoteBan(server, trimName(name), trim(reason)));
     }
@@ -81,7 +105,12 @@ public final class BanListCache {
      *
      * @param latest 对方当前的 {@code UUID -> 封禁记录}
      */
-    public void replaceRemoteBans(String server, Map<UUID, BannedPlayer> latest) {
+    public synchronized boolean replaceRemoteBans(Subscription subscription, Map<UUID, BannedPlayer> latest) {
+        String server = subscription.address();
+        // 每次加载配置都会创建新的订阅实例。退订后又订回同一地址，也应丢弃旧请求的响应。
+        if (subscriptions.get(server) != subscription) {
+            return false;
+        }
         for (Map.Entry<UUID, Map<String, RemoteBan>> entry : remoteBans.entrySet()) {
             Map<String, RemoteBan> sources = entry.getValue();
             if (sources.containsKey(server) && !latest.containsKey(entry.getKey())) {
@@ -92,6 +121,7 @@ public final class BanListCache {
             }
         }
         latest.forEach((uuid, ban) -> addRemoteBan(uuid, server, ban.name(), ban.reasonText()));
+        return true;
     }
 
     /** 某玩家被多少台服务器封禁。 */
@@ -151,7 +181,7 @@ public final class BanListCache {
         Map<UUID, BannedPlayer> latest = new LinkedHashMap<>();
         bans.forEach((uuid, ban) -> latest.put(uuid,
                 new BannedPlayer(uuid, trimName(ban.name()), trim(ban.reasonText()))));
-        if (latest.equals(localBans)) {
+        if (!payload.isEmpty() && latest.equals(localBans)) {
             return false;
         }
         localBans.clear();
@@ -162,11 +192,6 @@ public final class BanListCache {
 
     public int localBanCount() {
         return localBans.size();
-    }
-
-    /** 重新生成对外载荷（名单被外部改动后调用）。 */
-    public void refreshPayload() {
-        buildPayload(localBans);
     }
 
     /** 供 MOTD 读取的名单载荷（单行 JSON）。 */
@@ -238,7 +263,7 @@ public final class BanListCache {
     }
 
     /** 原子写盘，避免服务器在写一半时被杀导致 JSON 损坏。 */
-    public void save() {
+    public synchronized void save() {
         JsonArray array = new JsonArray();
         for (Map.Entry<UUID, Map<String, RemoteBan>> entry : remoteBans.entrySet()) {
             JsonObject object = new JsonObject();
