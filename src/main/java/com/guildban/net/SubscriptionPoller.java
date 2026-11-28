@@ -131,8 +131,7 @@ public final class SubscriptionPoller implements Runnable {
             return false;
         }
 
-        plugin.cache().replaceRemoteBans(subscription.address(), parsed);
-        return true;
+        return plugin.cache().replaceRemoteBans(subscription, parsed);
     }
 
     /**
@@ -140,7 +139,7 @@ public final class SubscriptionPoller implements Runnable {
      *
      * <p>同时兼容没有 name 的旧载荷，以及元素直接是 UUID 字符串的老格式。</p>
      */
-    private static Map<UUID, BannedPlayer> parsePayload(String plain) {
+    static Map<UUID, BannedPlayer> parsePayload(String plain) {
         try {
             JsonElement root = JsonParser.parseString(plain);
             if (!root.isJsonArray()) {

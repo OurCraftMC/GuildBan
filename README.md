@@ -73,7 +73,7 @@ GuildBan 借用 Minecraft 的 **Server List Ping**：把封禁名单塞进服务
 ## 安装
 
 1. 服务端：**Paper 26.2 或更高**，Java **25**
-2. 把 `GuildBan-1.1.jar` 放进 `plugins/`
+2. 把 `GuildBan-1.2.jar` 放进 `plugins/`
 3. 启动服务器，生成 `plugins/GuildBan/config.yml`
 4. 给自己 OP，或分配 `guildban.admin` 权限
 
@@ -243,6 +243,12 @@ GuildBan » 封禁记录 · 第 1/2 页 · 共 7 条
 - 名单明文，见上文。
 
 ## 更新记录
+
+### 1.2
+
+- 发布服按连接的实际 IP 检查白名单，默认只允许 IPv4 和 IPv6 回环地址。
+- 取消订阅会立即清除该来源的封禁记录。启动或重载时也会清理已退订来源的旧缓存。
+- 首次扫描确认本服名单为空后，会发布 `[]`，订阅服据此清除该来源的旧封禁。
 
 ### 1.1
 
